@@ -159,3 +159,33 @@ mensagens, versão mínima do VS Code, escolha das bibliotecas de teste e zip.
   da opção; a extensão nunca faz force-push nem oferece push em "Atualizar".
 - **Lista de destinos:** todas as branches remotas, em ordem alfabética, sem
   filtro (a base inclusive).
+
+## Interface (aprovada pelo usuário)
+
+- Painel único na barra lateral (webview), uma coluna, ação primária fixa no
+  rodapé. Mockup clicável: `docs/superpowers/design/branchflow-ui-mockup.html`;
+  especificação: `docs/superpowers/design/design-spec.md`; telas de exemplo em
+  `docs/superpowers/design/screenshots/`. Em divergência, o design-spec vence
+  para tudo que é visual.
+- Só variáveis `--vscode-*` e `color-mix()` (nenhuma cor fixa), para adaptar-se
+  a qualquer tema, inclusive alto contraste. Ícones: `@vscode/codicons`
+  empacotados localmente (sem CDN).
+- Estratégia de conflito exibida pelo resultado ("Prevalece a base" / "a sua" /
+  "o destino"), com a opção real do git ao lado; o comportamento é o do script.
+- Destino do pacote: lista simples; acima de ~20 branches remotas, busca por
+  digitação.
+- Seletor de repositório só quando há várias pastas abertas.
+
+## Decisões do usuário (rodada interativa)
+
+- **Distribuição:** VS Code Marketplace **e** Open VSX.
+- **Editores:** VS Code, Cursor, VSCodium e Windsurf. Consequência: usar apenas
+  APIs públicas e estáveis do VS Code, versão mínima do motor conservadora
+  (proposta: `^1.85`), sem dependência de recursos exclusivos da Microsoft.
+- **Backups:** manter os **3 mais recentes** (por tipo: `rebase` e `merge`),
+  apagando os mais antigos automaticamente; o número é configurável
+  (`branchflow.backupsToKeep`, padrão 3).
+- **Cancelar durante a execução:** a tela avisa que tudo é desfeito em caso de
+  falha, **e oferece a opção de restaurar** caso necessário. Leitura do autor
+  (a validar): o botão "Cancelar e restaurar" fica na versão 1; cancelar
+  interrompe o git e restaura o estado anterior, como no caso de conflito.
