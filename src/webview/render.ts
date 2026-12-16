@@ -1,0 +1,232 @@
+import type { DiffEntry } from '../core/repo';
+import type { Strategy } from '../core/strategy';
+import type { PanelState } from '../ext/protocol';
+
+export interface UiState {
+  filesOpen?: boolean;
+}
+
+type Ready = Extract<PanelState, { screen: 'ready' }>;
+
+const esc = (s: unknown): string =>
+  String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+
+const ic = (name: string): string => `<i class="codicon codicon-${name}" aria-hidden="true"></i>`;
+
+const STATUS: Record<string, string> = {
+  M: 'Modificado',
+  A: 'Adicionado',
+  D: 'Removido',
+  T: 'Tipo alterado',
+  U: 'Não rastreado',
+  C: 'Em conflito',
+};
+
+const PREVIEW_COUNT = 5;
+
+/** Flag real do git para a escolha, conforme o tipo de operação (espelha o spec). */
+export function strategyFlag(s: Ready, choice: Strategy): string | null {
+  if (choice === 'none') return null;
+  if (s.operation === 'package') return choice === 'base' ? '-X ours' : '-X theirs';
+  const merge = s.method === 'merge';
+  if (choice === 'base') return merge ? '-X theirs' : '-X ours';
+  return merge ? '-X ours' : '-X theirs';
+}
+
+const baseName = (p: string): string => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
+
+// ---------- blocos ----------
+
+const wrap = (scroll: string, footer = ''): string =>
+  `<div class="panel" aria-label="BranchFlow"><div class="body"><div class="scroll">${scroll}</div>${footer}</div></div>`;
+
+const foot = (buttons: string, cap?: string): string =>
+  `<div class="foot">${buttons}${cap ? `<p class="cap">${cap}</p>` : ''}</div>`;
+
+const primary = (act: string, icon: string, label: string, disabled = false): string =>
+  `<button class="btn primary" data-act="${act}" data-fid="primary"${disabled ? ' disabled' : ''}>${ic(icon)}${label}</button>`;
+
+const secondary = (act: string, icon: string, label: string): string =>
+  `<button class="btn secondary" data-act="${act}">${ic(icon)}${label}</button>`;
+
+function fileRow(status: string, path: string): string {
+  const i = path.lastIndexOf('/');
+  const dir = i >= 0 ? path.slice(0, i) : '';
+  const name = path.slice(i + 1);
+  const label = STATUS[status] ?? status;
+  return `<li class="file${status === 'D' ? ' del' : ''}" title="${esc(path)} — ${label}"><span class="st st-${esc(status)}" role="img" aria-label="${label}">${esc(status)}</span><span class="fname"><b>${esc(name)}</b>${dir ? `<span class="dir"><bdi>${esc(dir)}</bdi></span>` : ''}</span></li>`;
+}
+
+function context(s: Ready): string {
+  const right = s.operation === 'update' ? `origin/${s.base}` : `origin/${s.target ?? ''}`;
+  return `<section class="ctx" aria-label="Repositório">
+    <div class="repo"><span class="tile">${ic('repo')}</span><div class="t"><b>${esc(baseName(s.repo))}</b><span class="p" title="${esc(s.repo)}">${esc(s.repo)}</span></div><span class="pill ok">${ic('check')}Árvore limpa</span></div>
+    <div class="flow" aria-label="Fluxo"><span class="fl">Sua branch</span><span class="ref" title="${esc(s.branch)}">${ic('git-branch')}<span>${esc(s.branch)}</span></span><span class="fl">${s.operation === 'update' ? 'Base' : 'Destino'}</span><span class="ref" title="${esc(right)}">${ic('git-branch')}<span>${esc(right)}</span></span></div>
+  </section>`;
+}
+
+function tabs(s: Pick<Ready, 'operation'>, disabled = false): string {
+  const tab = (id: string, op: string, icon: string, label: string): string =>
+    `<button class="tab" role="tab" id="tab-${id}" data-act="tab" data-v="${op}" data-fid="tab-${id}" aria-selected="${s.operation === op}" tabindex="${s.operation === op ? 0 : -1}"${disabled ? ' disabled' : ''}>${ic(icon)}${label}</button>`;
+  return `<div class="tabs" role="tablist" aria-label="Operação">${tab('update', 'update', 'git-merge', 'Atualizar')}${tab('package', 'package', 'package', 'Enviar pacote')}</div>`;
+}
+
+function methodSection(s: Ready): string {
+  const rebase = s.method === 'rebase';
+  const target = `origin/${s.base}`;
+  const opt = (value: string, icon: string, title: string, sub: string): string =>
+    `<label class="opt"><input type="radio" name="method" value="${value}" data-act="method" data-fid="m-${value}"${s.method === value ? ' checked' : ''}><span class="chk">${ic('check')}</span><span class="ot">${ic(icon)}${title}</span><span class="os">${sub}</span></label>`;
+  const note = rebase
+    ? `<p><b>Rebase</b> reaplica seus commits sobre <code>${esc(target)}</code>. O histórico fica linear e os commits ganham novos hashes.</p><p class="warnline">${ic('warning')}<span>Evite em branch já publicada: os hashes mudam.</span></p>`
+    : `<p><b>Merge</b> cria um commit de merge e preserva seus commits e hashes originais.</p><p>Mais seguro em branches compartilhadas.</p>`;
+  return `<section class="sec" aria-labelledby="h-met"><div class="h"><h3 id="h-met">Método</h3></div>
+    <div class="opts" role="radiogroup" aria-labelledby="h-met">${opt('rebase', 'git-pull-request', 'Rebase', 'Histórico linear')}${opt('merge', 'git-merge', 'Merge', 'Preserva commits')}</div>
+    <div class="note${rebase ? ' warn' : ''}" role="status">${ic('info')}<div>${note}</div></div></section>`;
+}
+
+function strategySection(s: Ready): string {
+  const pack = s.operation === 'package';
+  const baseLabel = pack ? 'Prevalece o destino' : 'Prevalece a base';
+  const baseSub = pack ? `Em conflito, vale ${s.target ?? 'o destino'}` : `Em conflito, vale ${s.base}`;
+  const rows: [Strategy, string, string][] = [
+    ['none', 'Nenhuma', 'Conflito cancela a operação'],
+    ['base', baseLabel, baseSub],
+    ['mine', 'Prevalece a sua', 'Em conflito, vale sua branch'],
+  ];
+  const html = rows
+    .map(([v, t, sub]) => {
+      const flag = strategyFlag(s, v);
+      return `<label class="row"><input type="radio" name="strat" value="${v}" data-act="strat" data-fid="s-${v}"${s.strategy === v ? ' checked' : ''}><span class="dot"></span><span class="rt"><b>${t}</b><small>${esc(sub)}</small></span>${flag ? `<span class="flag">${flag}</span>` : ''}</label>`;
+    })
+    .join('');
+  const help =
+    s.operation === 'update' && s.method === 'rebase'
+      ? `<p class="help">${ic('info')} No rebase os papéis do Git se invertem; o BranchFlow já ajusta a flag para você.</p>`
+      : '';
+  return `<section class="sec" aria-labelledby="h-str"><div class="h"><h3 id="h-str">Em caso de conflito</h3></div><div class="rows" role="radiogroup" aria-labelledby="h-str">${html}</div>${help}</section>`;
+}
+
+function filesSection(s: Ready, ui: UiState): string {
+  const n = s.files.length;
+  const range = s.operation === 'update' ? `origin/${s.base}...HEAD` : `origin/${s.target ?? ''}...HEAD`;
+  if (n === 0) {
+    const msg = s.operation === 'update' ? `Sua branch já contém tudo de <code>origin/${esc(s.base)}</code>.` : 'Nada a enviar.';
+    return `<section class="sec"><div class="h"><h3>Arquivos diferentes</h3><span class="count">0</span></div><div class="files"><div class="empty"><span class="tile">${ic('check')}</span><b>Nenhuma diferença</b><p>${msg}</p></div></div></section>`;
+  }
+  const shown: DiffEntry[] = ui.filesOpen ? s.files : s.files.slice(0, PREVIEW_COUNT);
+  const more =
+    n > PREVIEW_COUNT
+      ? `<button class="more" data-act="files" data-fid="more" aria-expanded="${!!ui.filesOpen}">${ui.filesOpen ? 'Mostrar menos' : `Mostrar todos (${n})`}${ic('chevron-down')}</button>`
+      : '';
+  return `<section class="sec" aria-labelledby="h-fil"><div class="h"><h3 id="h-fil">Arquivos diferentes</h3><span class="count" aria-label="${n} arquivos">${n}</span></div>
+    <div class="files"><ul>${shown.map((f) => fileRow(f.status, f.path)).join('')}</ul>${more}</div><p class="help"><code>${esc(range)}</code></p></section>`;
+}
+
+function backupSection(s: Ready): string {
+  if (s.files.length === 0) {
+    return `<div class="backup off"><span class="tile">${ic('archive')}</span><div class="bt"><b>Backup dispensado</b><span>Sem diferenças, não há o que salvar.</span></div></div>`;
+  }
+  const kind = s.operation === 'update' ? s.method : 'merge';
+  const dir = `${s.backupFolder}/${kind}/`;
+  return `<div class="backup"><span class="tile">${ic('archive')}</span><div class="bt"><b>Backup antes de alterar</b><span title="${esc(dir)}">${esc(dir)}</span></div><button class="ibtn" data-act="openSettings" title="Alterar pasta de backup" aria-label="Alterar pasta de backup">${ic('folder-opened')}</button></div>`;
+}
+
+function nameField(s: Ready): string {
+  const ok = s.nameCheck.ok;
+  const reason = s.nameCheck.ok ? '' : s.nameCheck.message;
+  return `<div class="field ${ok ? 'good' : 'bad'}" id="nf"><label for="nm">Branch intermediária <small>editável</small></label>
+    <div class="inp"><input id="nm" data-fid="nm" value="${esc(s.packageName)}" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="nm-msg" aria-invalid="${!ok}"><span class="end"><button class="ibtn" data-act="resetName" title="Restaurar nome padrão" aria-label="Restaurar nome padrão">${ic('discard')}</button></span></div>
+    <div class="msg" id="nm-msg" role="${ok ? 'status' : 'alert'}">${ok ? `${ic('check')}<span>Nome válido e disponível.</span>` : `${ic('error')}<span>${esc(reason)}</span>`}</div></div>`;
+}
+
+function targetField(s: Ready): string {
+  const target = s.target ?? '';
+  const options = s.targets
+    .map((b) => `<option${b === target ? ' selected' : ''} value="${esc(b)}">origin/${esc(b)}</option>`)
+    .join('');
+  return `<div class="field"><label for="dest">Ambiente de destino <small>${s.targets.length} branches remotas</small></label>
+    <div class="sel"><span class="l">${ic('git-branch')}</span><select id="dest" data-act="dest" data-fid="dest">${options}</select><span class="r">${ic('chevron-down')}</span></div>
+    <p class="help">O pacote nasce de <code>origin/${esc(target)}</code> e recebe o merge de <code>${esc(s.branch)}</code>.</p></div>`;
+}
+
+// ---------- telas ----------
+
+function renderReady(s: Ready, ui: UiState): string {
+  const empty = s.files.length === 0;
+  if (s.operation === 'update') {
+    const label = empty ? 'Já está atualizada' : `Atualizar com ${s.method}`;
+    return wrap(
+      `${context(s)}${tabs(s)}<div role="tabpanel" aria-labelledby="tab-update" style="display:contents">${methodSection(s)}${strategySection(s)}${filesSection(s, ui)}${backupSection(s)}</div>`,
+      foot(primary('run', s.method === 'rebase' ? 'git-pull-request' : 'git-merge', label, empty), `${ic('lock')}<span>${empty ? 'Nada para aplicar: 0 arquivos diferentes.' : 'Backup antes de alterar. Conflito desfaz tudo.'}</span>`),
+    );
+  }
+  const blocked = !s.nameCheck.ok || empty;
+  return wrap(
+    `${context(s)}${tabs(s)}<div role="tabpanel" aria-labelledby="tab-package" style="display:contents">${targetField(s)}${nameField(s)}${strategySection(s)}${filesSection(s, ui)}${backupSection(s)}</div>`,
+    foot(primary('run', 'package', empty ? 'Sem diferenças' : 'Criar pacote', blocked), `${ic('info')}<span>Você decide sobre o push só no final.</span>`),
+  );
+}
+
+function renderDirty(files: string[]): string {
+  const rows = files
+    .map((p) => fileRow('M', p).replace(/<span class="st st-M"[^>]*>M<\/span>/, '<span class="st st-U" role="img" aria-label="Alterado">•</span>'))
+    .join('');
+  const banner = `<div class="banner warn" role="alert">${ic('warning')}<div class="bx"><b>Há alterações não commitadas</b><p>Faça commit, stash ou descarte antes de continuar. O BranchFlow não mexe no que ainda não foi commitado.</p></div></div>`;
+  const list = `<section class="sec"><div class="h"><h3>Pendentes</h3><span class="count">${files.length}</span></div><div class="files"><ul>${rows}</ul></div></section>`;
+  const inert = `<div class="inert-dim" inert aria-hidden="true" style="display:flex;flex-direction:column;gap:20px">${tabs({ operation: 'update' }, true)}</div>`;
+  return wrap(`${banner}${list}${inert}`, foot(`<div class="btns">${primary('refresh', 'refresh', 'Verificar novamente')}${secondary('openScm', 'source-control', 'Abrir Controle do Código-Fonte')}</div>`));
+}
+
+function renderPick(s: Extract<PanelState, { screen: 'pick-repo' }>): string {
+  const items = s.repos
+    .map((r) => {
+      const tone = !r.hasGit ? 'err' : r.clean ? 'ok' : 'warn';
+      const label = !r.hasGit ? 'Sem git' : r.clean ? 'Limpo' : 'Com alterações';
+      const tIcon = tone === 'ok' ? 'check' : tone === 'warn' ? 'warning' : 'error';
+      return `<label class="repo-opt"><input type="radio" name="repo" value="${esc(r.root)}" data-act="repo" data-fid="r-${esc(r.root)}"${r.hasGit ? '' : ' disabled'}><span class="tile">${ic(r.hasGit ? 'repo' : 'folder')}</span><span class="t"><b>${esc(r.name)}</b><span class="pth" title="${esc(r.root)}">${esc(r.root)}</span><span class="meta">${r.branch ? `<span class="ref">${ic('git-branch')}<span>${esc(r.branch)}</span></span>` : ''}<span class="pill ${tone}">${ic(tIcon)}${label}</span></span></span></label>`;
+    })
+    .join('');
+  return wrap(
+    `<div class="hero" style="padding-top:var(--s4)"><div class="badge info">${ic('repo')}</div><h3>Escolha o repositório</h3><p>Seu workspace tem ${s.repos.length} pastas. O BranchFlow trabalha em uma por vez.</p></div><div class="repos" role="radiogroup" aria-label="Repositório">${items}</div>`,
+    foot(primary('pickRepo', 'arrow-right', 'Continuar', true), `${ic('info')}<span>Escolha um repositório com git para continuar.</span>`),
+  );
+}
+
+function renderNoGit(output: string): string {
+  return wrap(
+    `<div class="hero"><div class="badge err">${ic('terminal')}</div><h3>Git não encontrado</h3><p>O BranchFlow usa o <code>git</code> instalado na máquina e não instala nada sozinho.</p></div>
+     <div class="terminal" role="img" aria-label="Saída do terminal"><span class="pr">$</span> git --version<br><span class="er">${esc(output)}</span></div>
+     <section class="sec"><div class="h"><h3>Como resolver</h3></div><ol class="checks" style="list-style:decimal;padding-left:20px"><li style="display:list-item">Instale o Git e reinicie o VS Code.</li><li style="display:list-item">Ou informe o caminho em <code>git.path</code>.</li></ol></section>`,
+    foot(`<div class="btns">${primary('openGitDownload', 'link-external', 'Baixar o Git')}<div class="btns h">${secondary('openSettings', 'settings-gear', 'git.path')}${secondary('refresh', 'refresh', 'Verificar')}</div></div>`),
+  );
+}
+
+function renderNotARepo(): string {
+  return wrap(
+    `<div class="hero"><div class="badge warn">${ic('git-branch')}</div><h3>Esta pasta não é um repositório Git</h3><p>O BranchFlow só funciona dentro de um repositório. Nada foi alterado.</p></div>
+     <div class="note">${ic('info')}<div><p>Abra a pasta raiz de um projeto versionado, ou clone um repositório existente.</p></div></div>`,
+    foot(`<div class="btns">${primary('openFolder', 'folder-opened', 'Abrir outra pasta…')}${secondary('refresh', 'refresh', 'Verificar novamente')}</div>`),
+  );
+}
+
+/** Telas de execução/resultado entram na Task 9. */
+function renderPending(): string {
+  return wrap('');
+}
+
+export function renderPanel(state: PanelState, ui: UiState = {}): string {
+  switch (state.screen) {
+    case 'no-git':
+      return renderNoGit(state.output);
+    case 'not-a-repo':
+      return renderNotARepo();
+    case 'pick-repo':
+      return renderPick(state);
+    case 'dirty':
+      return renderDirty(state.files);
+    case 'ready':
+      return renderReady(state, ui);
+    default:
+      return renderPending();
+  }
+}

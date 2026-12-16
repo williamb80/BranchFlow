@@ -48,7 +48,7 @@ export type PanelState =
 
 /** Mensagens do webview para o host. */
 export type ToHost =
-  | { type: 'ready' | 'refresh' | 'run' | 'cancel' | 'dismiss' | 'openOutput' | 'openSettings' }
+  | { type: 'ready' | 'refresh' | 'run' | 'cancel' | 'dismiss' | 'openOutput' | 'openSettings' | 'openScm' | 'openFolder' | 'openGitDownload' }
   | { type: 'selectRepo'; root: string }
   | { type: 'switchOperation'; operation: Operation }
   | { type: 'setMethod'; method: Method }

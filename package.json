@@ -43,11 +43,18 @@
       },
       {
         "command": "branchflow.refresh",
-        "title": "BranchFlow: Atualizar estado"
+        "title": "BranchFlow: Atualizar estado",
+        "icon": "$(refresh)"
       },
       {
         "command": "branchflow.openSettings",
-        "title": "BranchFlow: Abrir configurações"
+        "title": "BranchFlow: Abrir configurações",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "branchflow.openOutput",
+        "title": "BranchFlow: Abrir saída (log)",
+        "icon": "$(output)"
       }
     ],
     "configuration": {
@@ -92,6 +99,43 @@
           "description": "Estratégia usada para resolver conflitos automaticamente."
         }
       }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "branchflow",
+          "title": "BranchFlow",
+          "icon": "media/branchflow.svg"
+        }
+      ]
+    },
+    "views": {
+      "branchflow": [
+        {
+          "type": "webview",
+          "id": "branchflow.panel",
+          "name": "BranchFlow"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "branchflow.refresh",
+          "when": "view == branchflow.panel",
+          "group": "navigation@1"
+        },
+        {
+          "command": "branchflow.openOutput",
+          "when": "view == branchflow.panel",
+          "group": "navigation@2"
+        },
+        {
+          "command": "branchflow.openSettings",
+          "when": "view == branchflow.panel",
+          "group": "navigation@3"
+        }
+      ]
     }
   }
 }
