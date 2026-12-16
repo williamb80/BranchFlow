@@ -280,3 +280,5 @@ body { background: var(--vscode-sideBar-background); }
 .inert-dim { opacity: .42; pointer-events: none; filter: saturate(.6); }
 .sep { height: 1px; background: var(--line-soft); border: 0; margin: 0; }
 @container panel (max-width: 290px) { .btn { white-space: normal; height: auto; min-height: 34px; padding-block: 6px; text-align: center; line-height: 1.3; } }
+.panel code, .banner .bx, .help { overflow-wrap: anywhere; }
+.kv dd { overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }

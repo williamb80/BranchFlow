@@ -64,6 +64,13 @@ document.addEventListener('click', (e) => {
     case 'pickRepo':
       if (pickedRepo) post({ type: 'selectRepo', root: pickedRepo });
       break;
+    case 'answerPush':
+      post({ type: 'answerPush', push: el.dataset.push === 'true' });
+      break;
+    case 'copyPath':
+    case 'revealPath':
+      if (el.dataset.path) post({ type: el.dataset.act, path: el.dataset.path });
+      break;
     case 'run':
     case 'refresh':
     case 'cancel':

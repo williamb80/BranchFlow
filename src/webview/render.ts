@@ -209,9 +209,82 @@ function renderNotARepo(): string {
   );
 }
 
-/** Telas de execução/resultado entram na Task 9. */
-function renderPending(): string {
-  return wrap('');
+const STEP_LABEL: Record<string, string> = {
+  fetch: 'Buscando atualizações',
+  backup: 'Gerando backup',
+  apply: 'Aplicando a operação',
+  push: 'Enviando para o remoto',
+};
+const STEP_ICON: Record<string, string> = { fetch: 'cloud-download', backup: 'archive', apply: 'git-merge', push: 'cloud-upload' };
+
+function renderRunning(s: Extract<PanelState, { screen: 'running' }>): string {
+  const total = s.steps.length;
+  const current = Math.max(1, s.steps.filter((x) => x.status === 'done').length + 1);
+  const items = s.steps
+    .map((st) => {
+      const glyph = st.status === 'done' ? ic('check') : st.status === 'active' ? ic('loading') : st.status === 'fail' ? ic('error') : ic(STEP_ICON[st.id] ?? 'circle-small');
+      return `<li class="step ${st.status}"${st.status === 'active' ? ' aria-current="step"' : ''}><span class="sicon">${glyph}</span><div class="stx"><b>${STEP_LABEL[st.id] ?? st.id}</b>${st.detail ? `<span>${esc(st.detail)}</span>` : '<span></span>'}</div></li>`;
+    })
+    .join('');
+  const title = s.operation === 'update' ? 'Atualizando a branch' : 'Preparando o pacote';
+  const body = `<section class="card" aria-live="polite"><div class="ct"><b>${title}</b><span class="pill">${Math.min(current, total)} de ${total}</span></div><ol class="steps" aria-label="Etapas">${items}</ol></section>
+    <div class="note">${ic('shield')}<div><p>Se algo falhar, tudo é desfeito automaticamente.</p><p>Você pode cancelar a qualquer momento.</p></div></div>`;
+  return wrap(`<div inert style="display:contents">${body}</div>`, foot(`<button class="btn secondary" data-act="cancel" data-fid="cancel">${ic('discard')}Cancelar e restaurar</button>`));
+}
+
+function backupCard(path?: string): string {
+  if (!path) return '';
+  return `<div class="backup"><span class="tile">${ic('archive')}</span><div class="bt"><b>Backup salvo</b><span title="${esc(path)}">${esc(path)}</span></div>
+    <button class="ibtn" data-act="copyPath" data-path="${esc(path)}" title="Copiar caminho" aria-label="Copiar caminho do backup">${ic('copy')}</button><button class="ibtn" data-act="revealPath" data-path="${esc(path)}" title="Mostrar na pasta" aria-label="Mostrar backup na pasta">${ic('folder-opened')}</button></div>`;
+}
+
+function renderAskPush(s: Extract<PanelState, { screen: 'ask-push' }>): string {
+  const body = `<div class="banner ok" role="status">${ic('check')}<div class="bx"><b>Merge concluído sem conflitos</b><p>A branch <code>${esc(s.branch)}</code> foi criada localmente. Nada foi enviado ainda.</p></div></div>
+    <section class="card"><div class="ct"><b>Enviar agora?</b></div><dl class="kv"><dt>Comando</dt><dd class="mono">git push -u origin ${esc(s.branch)}</dd><dt>Branch</dt><dd class="mono" title="${esc(s.branch)}">${esc(s.branch)}</dd><dt>Base</dt><dd class="mono">origin/${esc(s.target)}</dd></dl>
+    <p class="help" style="margin-top:12px">Se preferir, deixe local e envie depois pelo Controle do Código-Fonte.</p></section>${backupCard(s.backupPath)}`;
+  return wrap(
+    body,
+    foot(
+      `<div class="btns"><button class="btn primary" data-act="answerPush" data-push="true" data-fid="primary">${ic('cloud-upload')}Enviar agora (push)</button><button class="btn secondary" data-act="answerPush" data-push="false">Deixar local</button></div>`,
+      `${ic('lock')}<span>Você volta para a sua branch ao final.</span>`,
+    ),
+  );
+}
+
+function renderSuccess(s: Extract<PanelState, { screen: 'success' }>): string {
+  const r = s.result;
+  let hero: string;
+  let card: string;
+  let cap: string;
+  if (s.operation === 'update') {
+    hero = `<div class="hero"><div class="badge ok">${ic('check')}</div><h3>Branch atualizada</h3><p>Sua branch agora contém tudo da base.</p></div>`;
+    card = r.before || r.after ? `<section class="card"><dl class="kv"><dt>Antes</dt><dd class="mono">${esc(r.before ?? '—')}</dd><dt>Depois</dt><dd class="mono">${esc(r.after ?? '—')}</dd></dl></section>` : '';
+    cap = `${ic('info')}<span>Nada foi enviado ao remoto.</span>`;
+  } else {
+    const branch = r.branch ?? '';
+    const pushed = r.pushed === true;
+    hero = `<div class="hero"><div class="badge ok">${ic(pushed ? 'cloud-upload' : 'package')}</div><h3>${pushed ? 'Pacote enviado' : 'Pacote criado (local)'}</h3><p>${pushed ? `<code>${esc(branch)}</code> está no remoto.` : `<code>${esc(branch)}</code> ficou só na sua máquina.`}</p></div>`;
+    card = `<section class="card"><dl class="kv"><dt>Branch</dt><dd class="mono" title="${esc(branch)}">${esc(branch)}</dd><dt>Push</dt><dd>${pushed ? 'Enviado' : 'Não enviado'}</dd></dl>${pushed ? '' : `<p class="help" style="margin-top:12px">Para enviar depois: <code>git push -u origin ${esc(branch)}</code></p>`}</section>`;
+    cap = `${ic('info')}<span>Você está de volta na sua branch.</span>`;
+  }
+  return wrap(`${hero}${card}${backupCard(r.backupPath)}`, foot(`<button class="btn primary" data-act="dismiss" data-fid="primary">Concluir</button>`, cap));
+}
+
+function renderConflict(s: Extract<PanelState, { screen: 'conflict' }>): string {
+  const rows = s.conflictedFiles.map((p) => fileRow('C', p)).join('');
+  const body = `<div class="banner err" role="alert">${ic('error')}<div class="bx"><b>Conflito encontrado</b><p>Nada foi alterado: o estado original foi restaurado.</p></div></div>
+    <section class="card"><div class="ct"><b>O que foi desfeito</b></div><ul class="checks">
+      <li>${ic('check')}<span>Operação interrompida<small>rebase/merge abortado</small></span></li>
+      <li>${ic('check')}<span>Sua branch voltou ao commit de antes<small>nenhum arquivo ficou pela metade</small></span></li>
+      <li>${ic('check')}<span>Nenhuma branch temporária ficou para trás</span></li></ul></section>
+    <section class="sec"><div class="h"><h3>Arquivos em conflito</h3><span class="count">${s.conflictedFiles.length}</span></div><div class="files"><ul>${rows}</ul></div><p class="help">Tente outra estratégia ou resolva manualmente na sua branch e repita.</p></section>${backupCard(s.backupPath)}`;
+  return wrap(body, foot(`<div class="btns">${primary('dismiss', 'refresh', 'Voltar e ajustar')}${secondary('openOutput', 'output', 'Ver detalhes no Output')}</div>`));
+}
+
+function renderError(message: string): string {
+  const body = `<div class="banner err" role="alert">${ic('error')}<div class="bx"><b>Não foi possível concluir</b><p style="white-space:pre-line">${esc(message)}</p></div></div>
+    <div class="note">${ic('shield')}<div><p>Seu repositório não foi deixado pela metade.</p></div></div>`;
+  return wrap(body, foot(`<div class="btns">${primary('dismiss', 'refresh', 'Voltar')}${secondary('openOutput', 'output', 'Abrir o Output')}</div>`));
 }
 
 export function renderPanel(state: PanelState, ui: UiState = {}): string {
@@ -226,7 +299,15 @@ export function renderPanel(state: PanelState, ui: UiState = {}): string {
       return renderDirty(state.files);
     case 'ready':
       return renderReady(state, ui);
-    default:
-      return renderPending();
+    case 'running':
+      return renderRunning(state);
+    case 'ask-push':
+      return renderAskPush(state);
+    case 'success':
+      return renderSuccess(state);
+    case 'conflict':
+      return renderConflict(state);
+    case 'error':
+      return renderError(state.message);
   }
 }

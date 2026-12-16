@@ -43,9 +43,17 @@ const screens = {
     { root: 'C:\\dev\\docs-site', name: 'docs-site', branch: null, clean: false, hasGit: false }] },
   'not-a-repo': { screen: 'not-a-repo' },
   'no-git': { screen: 'no-git', output: 'comando não encontrado' },
+  running: { screen: 'running', operation: 'package', steps: [
+    { id: 'fetch', status: 'done', detail: 'git fetch --prune origin' }, { id: 'backup', status: 'done', detail: '12 arquivos · 84 KB' },
+    { id: 'apply', status: 'active', detail: 'git merge --no-ff --no-edit' }] },
+  'ask-push': { screen: 'ask-push', branch: 'pacote_homologacao_2026_12_16_14_32', target: 'homologacao', backupPath: '/home/dev/BranchFlow/backup/merge/2026_12_16_14_32_08.zip' },
+  'success-update': { screen: 'success', operation: 'update', result: { kind: 'success', before: 'a91c3e2', after: '7be04d9', backupPath: '/home/dev/BranchFlow/backup/rebase/2026_12_16_14_32_08.zip' } },
+  'success-local': { screen: 'success', operation: 'package', result: { kind: 'success', branch: 'pacote_homologacao_2026_12_16_14_32', pushed: false, backupPath: '/home/dev/BranchFlow/backup/merge/2026_12_16_14_32_08.zip' } },
+  conflict: { screen: 'conflict', conflictedFiles: ['src/checkout/CartService.cs', 'config/appsettings.json'], backupPath: '/home/dev/BranchFlow/backup/merge/2026_12_16_14_32_08.zip' },
+  error: { screen: 'error', message: 'O push foi recusado pelo remoto.\nA branch pacote_x continua apenas local.' },
 };
-const themes = { 'dark-modern': 'vscode-dark', 'light-modern': 'vscode-light', hc: 'vscode-high-contrast' };
-const widths = [320, 250];
+const themes = { 'dark-modern': 'vscode-dark', 'light-modern': 'vscode-light', monokai: 'vscode-dark', hc: 'vscode-high-contrast' };
+const widths = [250, 320, 400];
 
 const browser = await chromium.launch();
 const written = [];
