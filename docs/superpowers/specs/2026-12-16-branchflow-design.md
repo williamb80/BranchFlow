@@ -136,3 +136,26 @@ experiência em Windows, macOS e Linux**, em ambiente corporativo ou pessoal.
 
 Nomes de arquivos/módulos, layout exato da visão lateral, textos finos das
 mensagens, versão mínima do VS Code, escolha das bibliotecas de teste e zip.
+
+## Decisões adicionais (após revisão do construtor) — escolhas do autor, a validar
+
+- **Fonte da verdade:** o `sync-branch.ps1` colado pelo usuário na conversa. Uma
+  cópia vai para `docs/reference/sync-branch.ps1` como primeiro passo do plano;
+  em divergência com este documento, vale este documento.
+- **Origem do pacote:** o `HEAD` da branch local atual; `<origem>` na mensagem
+  de merge é o nome dessa branch. HEAD destacado: recusa com mensagem clara.
+  Em "Atualizar", se a branch atual for a própria base: recusa.
+- **Conteúdo do backup:** a versão do working tree (a sua), calculada **antes**
+  da operação, como no script. Arquivos removidos no diff aparecem em
+  `arquivos_diferentes.txt` marcados como removidos e não entram no zip.
+  Links simbólicos e submódulos: copiados como estão ou ignorados, sem falhar.
+  Desfazer a partir do backup está fora da versão 1.
+- **Erros além de conflito:** falha antes de qualquer alteração (fetch, validação,
+  zip) não altera nada. Cancelar um prompt não altera nada. Push que falha
+  mantém a branch intermediária local, devolve o usuário à branch original e
+  avisa.
+- **Remoto:** nova configuração `branchflow.remote` (padrão `origin`).
+- **Rebase de branch já publicada:** o aviso do script é mantido na explicação
+  da opção; a extensão nunca faz force-push nem oferece push em "Atualizar".
+- **Lista de destinos:** todas as branches remotas, em ordem alfabética, sem
+  filtro (a base inclusive).
