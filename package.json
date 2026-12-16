@@ -3,8 +3,7 @@
   "displayName": "BranchFlow",
   "description": "Atualiza a branch local com a base e prepara pacotes para os demais ambientes.",
   "version": "0.0.1",
-  "private": true,
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "UNLICENSED",
   "engines": {
     "vscode": "^1.85.0",
     "node": ">=18"
@@ -14,7 +13,10 @@
   "scripts": {
     "build": "node esbuild.mjs",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "package": "vsce package --no-dependencies && node tools/check-vsix.mjs",
+    "smoke": "esbuild tests/smoke/run.ts tests/smoke/suite.ts --bundle --platform=node --format=cjs --external:vscode --outdir=out-smoke && node out-smoke/run.js",
+    "preview": "node tools/preview.mjs"
   },
   "dependencies": {
     "@vscode/codicons": "^0.0.36",
@@ -23,7 +25,10 @@
   "devDependencies": {
     "@types/node": "^20.14.0",
     "@types/vscode": "1.85.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.24.0",
+    "ovsx": "^1.5.0",
     "typescript": "^5.6.0",
     "vitest": "^2.1.0"
   },
@@ -137,5 +142,29 @@
         }
       ]
     }
+  },
+  "publisher": "williamb80",
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/williamb80/BranchFlow.git"
+  },
+  "bugs": {
+    "url": "https://github.com/williamb80/BranchFlow/issues"
+  },
+  "homepage": "https://github.com/williamb80/BranchFlow#readme",
+  "keywords": [
+    "git",
+    "branch",
+    "rebase",
+    "merge",
+    "hotfix",
+    "backup",
+    "pacote",
+    "deploy"
+  ],
+  "galleryBanner": {
+    "color": "#1f1f1f",
+    "theme": "dark"
   }
 }

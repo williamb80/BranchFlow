@@ -1,0 +1,38 @@
+name: Release
+
+# Roda só quando o dono cria uma tag v* (ex.: v0.1.0). Nada é publicado sem isso.
+# Pré-requisitos (fora do código): publicador no VS Code Marketplace, namespace no Open VSX,
+# e os secrets VSCE_PAT e OVSX_PAT gravados no repositório.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run package
+      - name: Publicar no VS Code Marketplace
+        run: npx vsce publish --packagePath branchflow-*.vsix
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      - name: Publicar no Open VSX
+        run: npx ovsx publish branchflow-*.vsix
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+      - name: Anexar o .vsix ao release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: branchflow-*.vsix
