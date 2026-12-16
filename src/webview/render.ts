@@ -1,6 +1,6 @@
 import type { DiffEntry } from '../core/repo';
 import type { Strategy } from '../core/strategy';
-import type { PanelState } from '../ext/protocol';
+import type { Operation, PanelState } from '../ext/protocol';
 
 export interface UiState {
   filesOpen?: boolean;
@@ -58,7 +58,7 @@ function fileRow(status: string, path: string): string {
 }
 
 function context(s: Ready): string {
-  const right = s.operation === 'update' ? `origin/${s.base}` : `origin/${s.target ?? ''}`;
+  const right = s.operation === 'update' ? `${s.remote}/${s.base}` : `${s.remote}/${s.target ?? ''}`;
   return `<section class="ctx" aria-label="Repositório">
     <div class="repo"><span class="tile">${ic('repo')}</span><div class="t"><b>${esc(baseName(s.repo))}</b><span class="p" title="${esc(s.repo)}">${esc(s.repo)}</span></div><span class="pill ok">${ic('check')}Árvore limpa</span></div>
     <div class="flow" aria-label="Fluxo"><span class="fl">Sua branch</span><span class="ref" title="${esc(s.branch)}">${ic('git-branch')}<span>${esc(s.branch)}</span></span><span class="fl">${s.operation === 'update' ? 'Base' : 'Destino'}</span><span class="ref" title="${esc(right)}">${ic('git-branch')}<span>${esc(right)}</span></span></div>
@@ -73,7 +73,7 @@ function tabs(s: Pick<Ready, 'operation'>, disabled = false): string {
 
 function methodSection(s: Ready): string {
   const rebase = s.method === 'rebase';
-  const target = `origin/${s.base}`;
+  const target = `${s.remote}/${s.base}`;
   const opt = (value: string, icon: string, title: string, sub: string): string =>
     `<label class="opt"><input type="radio" name="method" value="${value}" data-act="method" data-fid="m-${value}"${s.method === value ? ' checked' : ''}><span class="chk">${ic('check')}</span><span class="ot">${ic(icon)}${title}</span><span class="os">${sub}</span></label>`;
   const note = rebase
@@ -108,9 +108,9 @@ function strategySection(s: Ready): string {
 
 function filesSection(s: Ready, ui: UiState): string {
   const n = s.files.length;
-  const range = s.operation === 'update' ? `origin/${s.base}...HEAD` : `origin/${s.target ?? ''}...HEAD`;
+  const range = s.operation === 'update' ? `${s.remote}/${s.base}...HEAD` : `${s.remote}/${s.target ?? ''}...HEAD`;
   if (n === 0) {
-    const msg = s.operation === 'update' ? `Sua branch já contém tudo de <code>origin/${esc(s.base)}</code>.` : 'Nada a enviar.';
+    const msg = s.operation === 'update' ? (s.behind > 0 ? 'Você não tem arquivos diferentes da base; a atualização só traz as novidades dela.' : `Sua branch já contém tudo de <code>${esc(s.remote)}/${esc(s.base)}</code>.`) : 'Nada a enviar.';
     return `<section class="sec"><div class="h"><h3>Arquivos diferentes</h3><span class="count">0</span></div><div class="files"><div class="empty"><span class="tile">${ic('check')}</span><b>Nenhuma diferença</b><p>${msg}</p></div></div></section>`;
   }
   const shown: DiffEntry[] = ui.filesOpen ? s.files : s.files.slice(0, PREVIEW_COUNT);
@@ -142,11 +142,11 @@ function nameField(s: Ready): string {
 function targetField(s: Ready): string {
   const target = s.target ?? '';
   const options = s.targets
-    .map((b) => `<option${b === target ? ' selected' : ''} value="${esc(b)}">origin/${esc(b)}</option>`)
+    .map((b) => `<option${b === target ? ' selected' : ''} value="${esc(b)}">${esc(s.remote)}/${esc(b)}</option>`)
     .join('');
   return `<div class="field"><label for="dest">Ambiente de destino <small>${s.targets.length} branches remotas</small></label>
     <div class="sel"><span class="l">${ic('git-branch')}</span><select id="dest" data-act="dest" data-fid="dest">${options}</select><span class="r">${ic('chevron-down')}</span></div>
-    <p class="help">O pacote nasce de <code>origin/${esc(target)}</code> e recebe o merge de <code>${esc(s.branch)}</code>.</p></div>`;
+    <p class="help">O pacote nasce de <code>${esc(s.remote)}/${esc(target)}</code> e recebe o merge de <code>${esc(s.branch)}</code>.</p></div>`;
 }
 
 // ---------- telas ----------
@@ -154,15 +154,16 @@ function targetField(s: Ready): string {
 function renderReady(s: Ready, ui: UiState): string {
   const empty = s.files.length === 0;
   if (s.operation === 'update') {
-    const label = empty ? 'Já está atualizada' : `Atualizar com ${s.method}`;
+    const upToDate = s.behind === 0; // sem commits novos na base: nada a aplicar (mesmo com arquivos seus diferentes)
+    const label = upToDate ? 'Já está atualizada' : `Atualizar com ${s.method}`;
     return wrap(
-      `${context(s)}${tabs(s)}<div role="tabpanel" aria-labelledby="tab-update" style="display:contents">${methodSection(s)}${strategySection(s)}${filesSection(s, ui)}${backupSection(s)}</div>`,
-      foot(primary('run', s.method === 'rebase' ? 'git-pull-request' : 'git-merge', label, empty), `${ic('lock')}<span>${empty ? 'Nada para aplicar: 0 arquivos diferentes.' : 'Backup antes de alterar. Conflito desfaz tudo.'}</span>`),
+      `${context(s)}${tabs(s)}<div role="tabpanel" aria-labelledby="tab-update" class="contents">${methodSection(s)}${strategySection(s)}${filesSection(s, ui)}${backupSection(s)}</div>`,
+      foot(primary('run', s.method === 'rebase' ? 'git-pull-request' : 'git-merge', label, upToDate), `${ic('lock')}<span>${upToDate ? 'Sua branch já tem tudo da base.' : 'Backup antes de alterar. Conflito desfaz tudo.'}</span>`),
     );
   }
   const blocked = !s.nameCheck.ok || empty;
   return wrap(
-    `${context(s)}${tabs(s)}<div role="tabpanel" aria-labelledby="tab-package" style="display:contents">${targetField(s)}${nameField(s)}${strategySection(s)}${filesSection(s, ui)}${backupSection(s)}</div>`,
+    `${context(s)}${tabs(s)}<div role="tabpanel" aria-labelledby="tab-package" class="contents">${targetField(s)}${nameField(s)}${strategySection(s)}${filesSection(s, ui)}${backupSection(s)}</div>`,
     foot(primary('run', 'package', empty ? 'Sem diferenças' : 'Criar pacote', blocked), `${ic('info')}<span>Você decide sobre o push só no final.</span>`),
   );
 }
@@ -173,7 +174,7 @@ function renderDirty(files: string[]): string {
     .join('');
   const banner = `<div class="banner warn" role="alert">${ic('warning')}<div class="bx"><b>Há alterações não commitadas</b><p>Faça commit, stash ou descarte antes de continuar. O BranchFlow não mexe no que ainda não foi commitado.</p></div></div>`;
   const list = `<section class="sec"><div class="h"><h3>Pendentes</h3><span class="count">${files.length}</span></div><div class="files"><ul>${rows}</ul></div></section>`;
-  const inert = `<div class="inert-dim" inert aria-hidden="true" style="display:flex;flex-direction:column;gap:20px">${tabs({ operation: 'update' }, true)}</div>`;
+  const inert = `<div class="inert-dim col" inert aria-hidden="true">${tabs({ operation: 'update' }, true)}</div>`;
   return wrap(`${banner}${list}${inert}`, foot(`<div class="btns">${primary('refresh', 'refresh', 'Verificar novamente')}${secondary('openScm', 'source-control', 'Abrir Controle do Código-Fonte')}</div>`));
 }
 
@@ -187,16 +188,20 @@ function renderPick(s: Extract<PanelState, { screen: 'pick-repo' }>): string {
     })
     .join('');
   return wrap(
-    `<div class="hero" style="padding-top:var(--s4)"><div class="badge info">${ic('repo')}</div><h3>Escolha o repositório</h3><p>Seu workspace tem ${s.repos.length} pastas. O BranchFlow trabalha em uma por vez.</p></div><div class="repos" role="radiogroup" aria-label="Repositório">${items}</div>`,
+    `<div class="hero tight"><div class="badge info">${ic('repo')}</div><h3>Escolha o repositório</h3><p>Seu workspace tem ${s.repos.length} pastas. O BranchFlow trabalha em uma por vez.</p></div><div class="repos" role="radiogroup" aria-label="Repositório">${items}</div>`,
     foot(primary('pickRepo', 'arrow-right', 'Continuar', true), `${ic('info')}<span>Escolha um repositório com git para continuar.</span>`),
   );
+}
+
+function renderLoading(): string {
+  return wrap(`<div class="hero"><div class="badge info">${ic('loading')}</div><h3>Verificando o repositório…</h3><p>Buscando o estado do git. Nada será alterado.</p></div>`);
 }
 
 function renderNoGit(output: string): string {
   return wrap(
     `<div class="hero"><div class="badge err">${ic('terminal')}</div><h3>Git não encontrado</h3><p>O BranchFlow usa o <code>git</code> instalado na máquina e não instala nada sozinho.</p></div>
      <div class="terminal" role="img" aria-label="Saída do terminal"><span class="pr">$</span> git --version<br><span class="er">${esc(output)}</span></div>
-     <section class="sec"><div class="h"><h3>Como resolver</h3></div><ol class="checks" style="list-style:decimal;padding-left:20px"><li style="display:list-item">Instale o Git e reinicie o VS Code.</li><li style="display:list-item">Ou informe o caminho em <code>git.path</code>.</li></ol></section>`,
+     <section class="sec"><div class="h"><h3>Como resolver</h3></div><ol class="checks num"><li>Instale o Git e reinicie o VS Code.</li><li>Ou informe o caminho em <code>git.path</code>.</li></ol></section>`,
     foot(`<div class="btns">${primary('openGitDownload', 'link-external', 'Baixar o Git')}<div class="btns h">${secondary('openSettings', 'settings-gear', 'git.path')}${secondary('refresh', 'refresh', 'Verificar')}</div></div>`),
   );
 }
@@ -229,7 +234,7 @@ function renderRunning(s: Extract<PanelState, { screen: 'running' }>): string {
   const title = s.operation === 'update' ? 'Atualizando a branch' : 'Preparando o pacote';
   const body = `<section class="card" aria-live="polite"><div class="ct"><b>${title}</b><span class="pill">${Math.min(current, total)} de ${total}</span></div><ol class="steps" aria-label="Etapas">${items}</ol></section>
     <div class="note">${ic('shield')}<div><p>Se algo falhar, tudo é desfeito automaticamente.</p><p>Você pode cancelar a qualquer momento.</p></div></div>`;
-  return wrap(`<div inert style="display:contents">${body}</div>`, foot(`<button class="btn secondary" data-act="cancel" data-fid="cancel">${ic('discard')}Cancelar e restaurar</button>`));
+  return wrap(`<div inert class="contents">${body}</div>`, foot(`<button class="btn secondary" data-act="cancel" data-fid="cancel">${ic('discard')}Cancelar e restaurar</button>`));
 }
 
 function backupCard(path?: string): string {
@@ -240,8 +245,8 @@ function backupCard(path?: string): string {
 
 function renderAskPush(s: Extract<PanelState, { screen: 'ask-push' }>): string {
   const body = `<div class="banner ok" role="status">${ic('check')}<div class="bx"><b>Merge concluído sem conflitos</b><p>A branch <code>${esc(s.branch)}</code> foi criada localmente. Nada foi enviado ainda.</p></div></div>
-    <section class="card"><div class="ct"><b>Enviar agora?</b></div><dl class="kv"><dt>Comando</dt><dd class="mono">git push -u origin ${esc(s.branch)}</dd><dt>Branch</dt><dd class="mono" title="${esc(s.branch)}">${esc(s.branch)}</dd><dt>Base</dt><dd class="mono">origin/${esc(s.target)}</dd></dl>
-    <p class="help" style="margin-top:12px">Se preferir, deixe local e envie depois pelo Controle do Código-Fonte.</p></section>${backupCard(s.backupPath)}`;
+    <section class="card"><div class="ct"><b>Enviar agora?</b></div><dl class="kv"><dt>Comando</dt><dd class="mono">git push -u ${esc(s.remote)} ${esc(s.branch)}</dd><dt>Branch</dt><dd class="mono" title="${esc(s.branch)}">${esc(s.branch)}</dd><dt>Destino</dt><dd class="mono">${esc(s.remote)}/${esc(s.target)}</dd></dl>
+    <p class="help mt">Se preferir, deixe local e envie depois pelo Controle do Código-Fonte.</p></section>${backupCard(s.backupPath)}`;
   return wrap(
     body,
     foot(
@@ -264,7 +269,7 @@ function renderSuccess(s: Extract<PanelState, { screen: 'success' }>): string {
     const branch = r.branch ?? '';
     const pushed = r.pushed === true;
     hero = `<div class="hero"><div class="badge ok">${ic(pushed ? 'cloud-upload' : 'package')}</div><h3>${pushed ? 'Pacote enviado' : 'Pacote criado (local)'}</h3><p>${pushed ? `<code>${esc(branch)}</code> está no remoto.` : `<code>${esc(branch)}</code> ficou só na sua máquina.`}</p></div>`;
-    card = `<section class="card"><dl class="kv"><dt>Branch</dt><dd class="mono" title="${esc(branch)}">${esc(branch)}</dd><dt>Push</dt><dd>${pushed ? 'Enviado' : 'Não enviado'}</dd></dl>${pushed ? '' : `<p class="help" style="margin-top:12px">Para enviar depois: <code>git push -u origin ${esc(branch)}</code></p>`}</section>`;
+    card = `<section class="card"><dl class="kv"><dt>Branch</dt><dd class="mono" title="${esc(branch)}">${esc(branch)}</dd><dt>Push</dt><dd>${pushed ? 'Enviado' : 'Não enviado'}</dd></dl>${pushed ? '' : `<p class="help mt">Para enviar depois: <code>git push -u ${esc(s.remote ?? 'origin')} ${esc(branch)}</code></p>`}</section>`;
     cap = `${ic('info')}<span>Você está de volta na sua branch.</span>`;
   }
   return wrap(`${hero}${card}${backupCard(r.backupPath)}`, foot(`<button class="btn primary" data-act="dismiss" data-fid="primary">Concluir</button>`, cap));
@@ -281,10 +286,11 @@ function renderConflict(s: Extract<PanelState, { screen: 'conflict' }>): string 
   return wrap(body, foot(`<div class="btns">${primary('dismiss', 'refresh', 'Voltar e ajustar')}${secondary('openOutput', 'output', 'Ver detalhes no Output')}</div>`));
 }
 
-function renderError(message: string): string {
-  const body = `<div class="banner err" role="alert">${ic('error')}<div class="bx"><b>Não foi possível concluir</b><p style="white-space:pre-line">${esc(message)}</p></div></div>
+function renderError(message: string, operation?: Operation): string {
+  const body = `<div class="banner err" role="alert">${ic('error')}<div class="bx"><b>Não foi possível concluir</b><p class="pre">${esc(message)}</p></div></div>
     <div class="note">${ic('shield')}<div><p>Seu repositório não foi deixado pela metade.</p></div></div>`;
-  return wrap(body, foot(`<div class="btns">${primary('dismiss', 'refresh', 'Voltar')}${secondary('openOutput', 'output', 'Abrir o Output')}</div>`));
+  const tabBar = operation ? tabs({ operation }) : '';
+  return wrap(`${tabBar}${body}`, foot(`<div class="btns">${primary('dismiss', 'refresh', 'Voltar')}${secondary('openOutput', 'output', 'Abrir o Output')}</div>`));
 }
 
 export function renderPanel(state: PanelState, ui: UiState = {}): string {
@@ -308,6 +314,8 @@ export function renderPanel(state: PanelState, ui: UiState = {}): string {
     case 'conflict':
       return renderConflict(state);
     case 'error':
-      return renderError(state.message);
+      return renderError(state.message, state.operation);
+    case 'loading':
+      return renderLoading();
   }
 }

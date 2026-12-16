@@ -25,9 +25,14 @@ export interface ControllerDeps {
 type Listener = (s: PanelState) => void;
 type ReadyState = Extract<PanelState, { screen: 'ready' }>;
 
+const STICKY = new Set<PanelState['screen']>(['ask-push', 'success', 'conflict', 'error']);
+const REFRESH_TIMEOUT_MS = 30_000;
+
 /** Coordena núcleo e painel: monta o estado, executa uma operação por vez e traduz resultados em telas. */
 export class BranchFlowController {
-  private state: PanelState = { screen: 'not-a-repo' };
+  private state: PanelState = { screen: 'loading' };
+  private refreshAbort?: AbortController;
+  private nameSeq = 0;
   private listeners = new Set<Listener>();
   private running = false;
   private abort?: AbortController;
@@ -59,7 +64,9 @@ export class BranchFlowController {
   async handle(msg: ToHost): Promise<void> {
     switch (msg.type) {
       case 'ready':
+        return this.refresh({ auto: true });
       case 'refresh':
+        return this.refresh({ auto: msg.auto });
       case 'dismiss':
         return this.refresh();
       case 'selectRepo':
@@ -94,21 +101,37 @@ export class BranchFlowController {
 
   // ---------- estado ----------
 
-  async refresh(): Promise<void> {
+  async refresh(opts: { auto?: boolean } = {}): Promise<void> {
     if (this.running) return;
+    // Atualização automática (painel reaberto) não apaga uma tela de resultado que o usuário ainda não viu.
+    if (opts.auto && STICKY.has(this.state.screen)) {
+      this.set(this.state);
+      return;
+    }
     const seq = ++this.refreshSeq;
+    this.refreshAbort?.abort();
+    const ac = new AbortController();
+    this.refreshAbort = ac;
+    const timer = setTimeout(() => ac.abort(), REFRESH_TIMEOUT_MS);
     let next: PanelState;
     try {
-      next = await this.buildState();
+      next = await this.buildState(ac.signal);
     } catch (e) {
-      next = { screen: 'error', message: (e as Error).message };
+      const message = ac.signal.aborted
+        ? 'O remoto não respondeu a tempo (verifique a rede e as credenciais do git). Nada foi alterado.'
+        : (e as Error).message;
+      next = { screen: 'error', message, operation: this.operation };
+    } finally {
+      clearTimeout(timer);
     }
     if (seq !== this.refreshSeq || this.running) return;
     this.set(next);
   }
 
   private fromBlocked(b: BlockedResult): PanelState {
-    return b.reason === 'dirty-tree' ? { screen: 'dirty', files: b.files ?? [] } : { screen: 'error', message: b.message };
+    return b.reason === 'dirty-tree'
+      ? { screen: 'dirty', files: b.files ?? [] }
+      : { screen: 'error', message: b.message, operation: this.operation };
   }
 
   private coreSettings(s: NormalizedSettings) {
@@ -120,7 +143,7 @@ export class BranchFlowController {
     return { root, settings: this.coreSettings(this.deps.settings()), reporter, signal, now: this.deps.now };
   }
 
-  private async buildState(): Promise<PanelState> {
+  private async buildState(signal: AbortSignal): Promise<PanelState> {
     const version = await gitVersion();
     if (version === null) {
       return { screen: 'no-git', output: 'git não encontrado no PATH. Instale o git (https://git-scm.com) e tente de novo.' };
@@ -156,16 +179,16 @@ export class BranchFlowController {
     const quiet: Reporter = () => {};
 
     if (this.operation === 'update') {
-      const preview = await previewUpdate(this.ctx(root, quiet));
+      const preview = await previewUpdate(this.ctx(root, quiet, signal));
       if (preview.blocked) return this.fromBlocked(preview.blocked);
-      return this.ready({ operation: 'update', root, branch, targets: [], files: preview.files, packageName: '', nameCheck: { ok: true } }, settings);
+      return this.ready({ operation: 'update', root, branch, targets: [], files: preview.files, behind: preview.behind, packageName: '', nameCheck: { ok: true } }, settings);
     }
 
     const dirty = await dirtyFiles(root);
     if (dirty.length > 0) return { screen: 'dirty', files: dirty };
-    await fetchPrune(root, settings.remote);
+    await fetchPrune(root, settings.remote, signal);
     const targets = await remoteBranches(root, settings.remote);
-    if (targets.length === 0) return { screen: 'error', message: `O remoto ${settings.remote} não tem branches.` };
+    if (targets.length === 0) return { screen: 'error', message: `O remoto ${settings.remote} não tem branches.`, operation: 'package' };
     const target =
       this.target && targets.includes(this.target)
         ? this.target
@@ -176,7 +199,7 @@ export class BranchFlowController {
     if (!this.nameTouched) this.name = defaultPackageName(target, this.deps.now?.() ?? new Date());
     const nameCheck = await validateBranchName(root, settings.remote, this.name);
     const files = await diffFiles(root, `${settings.remote}/${target}`);
-    return this.ready({ operation: 'package', root, branch, targets, target, files, packageName: this.name, nameCheck }, settings);
+    return this.ready({ operation: 'package', root, branch, targets, target, files, behind: 0, packageName: this.name, nameCheck }, settings);
   }
 
   private ready(
@@ -187,6 +210,7 @@ export class BranchFlowController {
       targets: string[];
       target?: string;
       files: ReadyState['files'];
+      behind: number;
       packageName: string;
       nameCheck: NameCheck;
     },
@@ -198,6 +222,8 @@ export class BranchFlowController {
       repo: p.root,
       branch: p.branch,
       base: settings.baseBranch,
+      remote: settings.remote,
+      behind: p.behind,
       targets: p.targets,
       target: p.target,
       packageName: p.packageName,
@@ -215,10 +241,12 @@ export class BranchFlowController {
 
   private async setName(name: string): Promise<void> {
     if (this.state.screen !== 'ready') return;
+    const seq = ++this.nameSeq;
     this.name = name;
     this.nameTouched = true;
-    const settings = this.deps.settings();
-    const nameCheck = await validateBranchName(this.state.repo, settings.remote, name);
+    this.patchReady({ packageName: name });
+    const nameCheck = await validateBranchName(this.state.repo, this.deps.settings().remote, name);
+    if (seq !== this.nameSeq) return; // chegou uma digitação mais nova: esta resposta ficou velha
     this.patchReady({ packageName: name, nameCheck });
   }
 
@@ -257,7 +285,25 @@ export class BranchFlowController {
   private async run(): Promise<void> {
     const s = this.state;
     if (this.running || s.screen !== 'ready') return;
-    if (s.operation === 'package' && !s.nameCheck.ok) return;
+    this.running = true; // reserva já: um segundo clique não passa enquanto validamos o nome
+    this.refreshAbort?.abort();
+    this.refreshSeq++;
+    const name = this.name;
+    if (s.operation === 'package') {
+      let check;
+      try {
+        check = await validateBranchName(s.repo, s.remote, name);
+      } catch (e) {
+        this.running = false;
+        this.set({ screen: 'error', message: (e as Error).message, operation: 'package' });
+        return;
+      }
+      if (!check.ok) {
+        this.running = false;
+        this.patchReady({ packageName: name, nameCheck: check });
+        return;
+      }
+    }
 
     const result =
       s.operation === 'update'
@@ -265,14 +311,14 @@ export class BranchFlowController {
             updateLocal(ctx, { method: s.method, strategy: s.strategy }),
           )
         : await this.execute('package', this.stepsFor(['fetch', 'backup', 'apply']), (ctx) =>
-            sendPackage(ctx, { target: s.target!, name: s.packageName, strategy: s.strategy }),
+            sendPackage(ctx, { target: s.target!, name, strategy: s.strategy }),
           );
 
     this.deps.log(`Resultado: ${result.kind}`);
     switch (result.kind) {
       case 'success':
         if (s.operation === 'update') this.set({ screen: 'success', operation: 'update', result });
-        else this.set({ screen: 'ask-push', branch: result.branch!, target: s.target!, backupPath: result.backupPath });
+        else this.set({ screen: 'ask-push', branch: result.branch!, target: s.target!, remote: s.remote, backupPath: result.backupPath });
         return;
       case 'conflict':
         this.set({ screen: 'conflict', conflictedFiles: result.conflictedFiles, backupPath: result.backupPath });
@@ -284,7 +330,7 @@ export class BranchFlowController {
         await this.refresh();
         return;
       case 'error':
-        this.set({ screen: 'error', message: result.message });
+        this.set({ screen: 'error', message: result.message, operation: s.operation });
         return;
     }
   }
@@ -293,18 +339,18 @@ export class BranchFlowController {
     const s = this.state;
     if (this.running || s.screen !== 'ask-push') return;
     if (!push) {
-      this.set({ screen: 'success', operation: 'package', result: { kind: 'success', branch: s.branch, pushed: false, backupPath: s.backupPath } });
+      this.set({ screen: 'success', operation: 'package', remote: s.remote, result: { kind: 'success', branch: s.branch, pushed: false, backupPath: s.backupPath } });
       return;
     }
     const result = await this.execute('package', this.stepsFor(['push']), (ctx) => pushPackage(ctx, s.branch));
     this.deps.log(`Resultado do push: ${result.kind}`);
     if (result.kind === 'success') {
-      this.set({ screen: 'success', operation: 'package', result: { ...result, backupPath: s.backupPath } });
+      this.set({ screen: 'success', operation: 'package', remote: s.remote, result: { ...result, backupPath: s.backupPath } });
     } else if (result.kind === 'cancelled') {
       this.set(s);
     } else {
       const message = result.kind === 'error' ? result.message : 'O push não foi concluído.';
-      this.set({ screen: 'error', message: `${message}\nA branch ${s.branch} continua apenas local.` });
+      this.set({ screen: 'error', message: `${message}\nA branch ${s.branch} continua apenas local.`, operation: 'package' });
     }
   }
 }

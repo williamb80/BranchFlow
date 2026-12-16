@@ -28,7 +28,7 @@ describe('telas de execução e resultado', () => {
   });
 
   it('ask-push: banner, comando e os dois botões', () => {
-    const h = renderPanel({ screen: 'ask-push', branch: 'pacote_dev_2026', target: 'develop', backupPath: '/b/merge/x.zip' });
+    const h = renderPanel({ screen: 'ask-push', branch: 'pacote_dev_2026', target: 'develop', remote: 'origin', backupPath: '/b/merge/x.zip' });
     expect(h).toContain('class="banner ok"');
     expect(h).toContain('git push -u origin');
     expect(h).toContain('pacote_dev_2026');

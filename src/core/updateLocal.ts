@@ -8,14 +8,18 @@ import { COMMON_ARGS, strategyArgs, type Strategy } from './strategy';
 import type { BlockedResult, OperationResult, RunContext } from './types';
 
 /** Lista de arquivos diferentes em relação à base, depois de atualizar as referências do remoto. */
-export async function previewUpdate(ctx: RunContext): Promise<{ blocked?: BlockedResult; files: DiffEntry[] }> {
+export async function previewUpdate(
+  ctx: RunContext,
+): Promise<{ blocked?: BlockedResult; files: DiffEntry[]; behind: number }> {
   const { root, settings, signal } = ctx;
   const blocked = await preflight(root, settings.remote, settings.baseBranch, {
     forbidOnBranch: settings.baseBranch,
     signal,
   });
-  if (blocked) return { blocked, files: [] };
-  return { files: await diffFiles(root, `${settings.remote}/${settings.baseBranch}`) };
+  if (blocked) return { blocked, files: [], behind: 0 };
+  const ref = `${settings.remote}/${settings.baseBranch}`;
+  const count = await runGit(root, ['rev-list', '--count', `HEAD..${ref}`], { signal });
+  return { files: await diffFiles(root, ref), behind: Number.parseInt(count.stdout.trim(), 10) || 0 };
 }
 
 /**
@@ -24,14 +28,25 @@ export async function previewUpdate(ctx: RunContext): Promise<{ blocked?: Blocke
  * nesse caso remove o lock e faz `reset --hard before`, seguro porque a árvore estava limpa.
  */
 export async function abortInProgress(root: string, method: 'rebase' | 'merge', before: string): Promise<void> {
-  await runGit(root, [method, '--abort']);
-  const head = (await runGit(root, ['rev-parse', 'HEAD'])).stdout.trim();
-  const dirty = (await runGit(root, ['status', '--porcelain'])).stdout.trim() !== '';
-  if (head === before && !dirty) return;
+  const clean = async (): Promise<boolean> => {
+    const head = (await runGit(root, ['rev-parse', 'HEAD'])).stdout.trim();
+    const dirty = (await runGit(root, ['status', '--porcelain'])).stdout.trim() !== '';
+    return head === before && !dirty;
+  };
+  const removeLock = async (): Promise<void> => {
+    const lock = (await runGit(root, ['rev-parse', '--git-path', 'index.lock'])).stdout.trim();
+    if (lock) await rm(isAbsolute(lock) ? lock : join(root, lock), { force: true });
+  };
 
-  const lock = (await runGit(root, ['rev-parse', '--git-path', 'index.lock'])).stdout.trim();
-  if (lock) await rm(isAbsolute(lock) ? lock : join(root, lock), { force: true });
-  if (method === 'merge') await runGit(root, ['reset', '--hard', before]);
+  await runGit(root, [method, '--abort']);
+  if (await clean()) return;
+
+  // O git morto pode ter deixado index.lock; o --abort pode ter perdido a corrida ou nem haver mais o que abortar.
+  await removeLock();
+  await runGit(root, [method, '--abort']);
+  if (await clean()) return;
+  // Último recurso (a árvore estava limpa antes): volta a branch ao commit de antes.
+  await runGit(root, ['reset', '--hard', before]);
 }
 
 export async function conflictedFiles(root: string): Promise<string[]> {

@@ -2,7 +2,8 @@ import * as vscode from 'vscode';
 import { BranchFlowController } from './controller';
 import { PanelProvider } from './panelProvider';
 import type { ToHost } from './protocol';
-import { normalizeSettings, type NormalizedSettings } from './settings';
+import { setGitPath } from '../core/git';
+import { normalizeGitPath, normalizeSettings, type NormalizedSettings } from './settings';
 
 let controller: BranchFlowController | undefined;
 
@@ -11,6 +12,8 @@ export function getController(): BranchFlowController | undefined {
 }
 
 function readSettings(): NormalizedSettings {
+  // Respeita a configuração `git.path` do VS Code (git instalado fora do PATH).
+  setGitPath(normalizeGitPath(vscode.workspace.getConfiguration('git').get('path')));
   const c = vscode.workspace.getConfiguration('branchflow');
   return normalizeSettings({
     baseBranch: c.get('baseBranch'),
@@ -22,6 +25,7 @@ function readSettings(): NormalizedSettings {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+  readSettings(); // aplica git.path antes da primeira verificação do git
   const output = vscode.window.createOutputChannel('BranchFlow');
   controller = new BranchFlowController({
     folders: () => (vscode.workspace.workspaceFolders ?? []).map((f) => ({ path: f.uri.fsPath, name: f.name })),
@@ -71,6 +75,13 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     output,
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('branchflow') || e.affectsConfiguration('git.path')) {
+        readSettings();
+        void controller?.handle({ type: 'refresh', auto: true });
+      }
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => void controller?.handle({ type: 'refresh', auto: true })),
     vscode.window.registerWebviewViewProvider(PanelProvider.viewType, provider),
     vscode.commands.registerCommand('branchflow.openOutput', () => output.show(true)),
     vscode.commands.registerCommand('branchflow.updateLocal', () => show('update')),

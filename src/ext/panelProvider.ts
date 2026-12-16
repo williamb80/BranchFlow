@@ -27,7 +27,7 @@ export class PanelProvider implements vscode.WebviewViewProvider {
       await this.controller.handle(msg);
     });
     view.onDidChangeVisibility(() => {
-      if (view.visible) void this.controller.handle({ type: 'refresh' });
+      if (view.visible) void this.controller.handle({ type: 'refresh', auto: true });
     });
   }
 

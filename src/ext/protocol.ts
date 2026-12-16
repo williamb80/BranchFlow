@@ -21,6 +21,7 @@ export interface RepoChoice {
 }
 
 export type PanelState =
+  | { screen: 'loading' }
   | { screen: 'no-git'; output: string }
   | { screen: 'not-a-repo' }
   | { screen: 'pick-repo'; repos: RepoChoice[] }
@@ -31,6 +32,9 @@ export type PanelState =
       repo: string;
       branch: string;
       base: string;
+      remote: string;
+      /** Commits da base que a sua branch ainda não tem (0 = em dia). */
+      behind: number;
       targets: string[];
       target?: string;
       packageName: string;
@@ -41,14 +45,15 @@ export type PanelState =
       backupFolder: string;
     }
   | { screen: 'running'; operation: Operation; steps: StepView[] }
-  | { screen: 'ask-push'; branch: string; target: string; backupPath?: string }
-  | { screen: 'success'; operation: Operation; result: Extract<OperationResult, { kind: 'success' }> }
+  | { screen: 'ask-push'; branch: string; target: string; remote: string; backupPath?: string }
+  | { screen: 'success'; operation: Operation; remote?: string; result: Extract<OperationResult, { kind: 'success' }> }
   | { screen: 'conflict'; conflictedFiles: string[]; backupPath?: string }
-  | { screen: 'error'; message: string };
+  | { screen: 'error'; message: string; operation?: Operation };
 
 /** Mensagens do webview para o host. */
 export type ToHost =
-  | { type: 'ready' | 'refresh' | 'run' | 'cancel' | 'dismiss' | 'openOutput' | 'openSettings' | 'openScm' | 'openFolder' | 'openGitDownload' }
+  | { type: 'ready' | 'run' | 'cancel' | 'dismiss' | 'openOutput' | 'openSettings' | 'openScm' | 'openFolder' | 'openGitDownload' }
+  | { type: 'refresh'; auto?: boolean }
   | { type: 'selectRepo'; root: string }
   | { type: 'switchOperation'; operation: Operation }
   | { type: 'setMethod'; method: Method }

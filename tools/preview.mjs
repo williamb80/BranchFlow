@@ -25,7 +25,7 @@ const cssUrl = pathToFileURL(resolve(root, 'media/panel.css')).href;
 const iconUrl = pathToFileURL(resolve(root, 'node_modules/@vscode/codicons/dist/codicon.css')).href;
 
 const ready = {
-  screen: 'ready', operation: 'update', repo: '/home/dev/loja-checkout', branch: 'feature/checkout-v2', base: 'master_hotfix',
+  screen: 'ready', operation: 'update', repo: '/home/dev/loja-checkout', branch: 'feature/checkout-v2', base: 'master_hotfix', remote: 'origin', behind: 3,
   targets: ['desenvolvimento', 'homologacao', 'master_hotfix', 'producao', 'release/2026.12'], target: 'homologacao',
   packageName: 'pacote_homologacao_2026_12_16_14_32', nameCheck: { ok: true }, method: 'rebase', strategy: 'none',
   backupFolder: '/home/dev/BranchFlow/backup',
@@ -46,7 +46,7 @@ const screens = {
   running: { screen: 'running', operation: 'package', steps: [
     { id: 'fetch', status: 'done', detail: 'git fetch --prune origin' }, { id: 'backup', status: 'done', detail: '12 arquivos · 84 KB' },
     { id: 'apply', status: 'active', detail: 'git merge --no-ff --no-edit' }] },
-  'ask-push': { screen: 'ask-push', branch: 'pacote_homologacao_2026_12_16_14_32', target: 'homologacao', backupPath: '/home/dev/BranchFlow/backup/merge/2026_12_16_14_32_08.zip' },
+  'ask-push': { screen: 'ask-push', remote: 'origin', branch: 'pacote_homologacao_2026_12_16_14_32', target: 'homologacao', backupPath: '/home/dev/BranchFlow/backup/merge/2026_12_16_14_32_08.zip' },
   'success-update': { screen: 'success', operation: 'update', result: { kind: 'success', before: 'a91c3e2', after: '7be04d9', backupPath: '/home/dev/BranchFlow/backup/rebase/2026_12_16_14_32_08.zip' } },
   'success-local': { screen: 'success', operation: 'package', result: { kind: 'success', branch: 'pacote_homologacao_2026_12_16_14_32', pushed: false, backupPath: '/home/dev/BranchFlow/backup/merge/2026_12_16_14_32_08.zip' } },
   conflict: { screen: 'conflict', conflictedFiles: ['src/checkout/CartService.cs', 'config/appsettings.json'], backupPath: '/home/dev/BranchFlow/backup/merge/2026_12_16_14_32_08.zip' },

@@ -49,6 +49,8 @@ export function runGit(cwd: string, args: string[], opts: GitOptions = {}): Prom
         GIT_TERMINAL_PROMPT: '0',
         GIT_EDITOR: 'true',
         LC_ALL: 'C',
+        // ssh nunca pergunta senha/confirmação (no Windows ele teria um console oculto para isso)
+        GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes',
       },
     });
 
@@ -63,21 +65,26 @@ export function runGit(cwd: string, args: string[], opts: GitOptions = {}): Prom
       resolve(result);
     };
 
+    let aborting = false;
     const onAbort = (): void => {
-      try {
-        if (posix && child.pid) process.kill(-child.pid, 'SIGTERM');
-        else child.kill();
-      } catch {
-        child.kill();
-      }
-      child.stdout?.destroy();
-      child.stderr?.destroy();
-      finish({
-        code: -1,
-        stdout: Buffer.concat(out).toString('utf8'),
-        stderr: Buffer.concat(err).toString('utf8'),
-        aborted: true,
-      });
+      aborting = true;
+      const kill = (sig: NodeJS.Signals): void => {
+        try {
+          if (posix && child.pid) process.kill(-child.pid, sig);
+          else child.kill(sig);
+        } catch {
+          child.kill(sig);
+        }
+      };
+      kill('SIGTERM');
+      // Só devolve depois que o processo realmente terminou (o chamador vai desfazer o estado do repositório);
+      // se ele ignorar o SIGTERM, força; em último caso, não prende o chamador para sempre.
+      setTimeout(() => !settled && kill('SIGKILL'), 2000).unref();
+      setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish({ code: -1, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), aborted: true });
+      }, 5000).unref();
     };
 
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -95,10 +102,10 @@ export function runGit(cwd: string, args: string[], opts: GitOptions = {}): Prom
 
     child.on('close', (code) => {
       finish({
-        code: code ?? -1,
+        code: aborting ? -1 : (code ?? -1),
         stdout: Buffer.concat(out).toString('utf8'),
         stderr: Buffer.concat(err).toString('utf8'),
-        aborted: false,
+        aborted: aborting,
       });
     });
 

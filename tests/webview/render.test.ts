@@ -10,6 +10,8 @@ const update: Ready = {
   repo: '/home/u/loja-checkout',
   branch: 'feature/x',
   base: 'master_hotfix',
+  remote: 'origin',
+  behind: 1,
   targets: [],
   packageName: '',
   nameCheck: { ok: true },
@@ -106,7 +108,7 @@ describe('telas de preparo', () => {
   });
 
   it('0 arquivos: "Já está atualizada" desabilitado e backup dispensado', () => {
-    const h = renderPanel({ ...update, files: [] });
+    const h = renderPanel({ ...update, files: [], behind: 0 });
     expect(h).toContain('Backup dispensado');
     expect(h).toMatch(/data-act="run"[^>]*disabled[^>]*>[^]*Já está atualizada/);
   });

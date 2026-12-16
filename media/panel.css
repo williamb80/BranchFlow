@@ -282,3 +282,13 @@ body { background: var(--vscode-sideBar-background); }
 @container panel (max-width: 290px) { .btn { white-space: normal; height: auto; min-height: 34px; padding-block: 6px; text-align: center; line-height: 1.3; } }
 .panel code, .banner .bx, .help { overflow-wrap: anywhere; }
 .kv dd { overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
+
+/* Utilitários (a CSP do webview não permite style="" inline) */
+.contents { display: contents; }
+.inert-dim.col { display: flex; flex-direction: column; gap: var(--s5); }
+.hero.tight { padding-top: var(--s4); }
+.checks.num { list-style: decimal; padding-left: var(--s5); }
+.checks.num li { display: list-item; }
+.help.mt { margin-top: var(--s3); }
+.pre { white-space: pre-line; }
+@media (prefers-reduced-motion: no-preference) { .hero .badge .codicon-loading { animation: spin 1s linear infinite; } }
